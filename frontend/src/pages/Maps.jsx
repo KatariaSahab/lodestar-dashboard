@@ -20,6 +20,8 @@ import BhoonidhiModal from '../components/BhoonidhiModal';
 import SensorChart from '../components/SensorChart';
 
 const MAX_TABLE_ROWS = 500; // rendering 20k+ readings as table rows freezes the page
+const SENSOR_LABEL_SOURCE = 'sensor-labels';
+const SENSOR_LABEL_LAYER = 'sensor-labels-layer';
 import { parseGeoTiff } from '../utils/tiffParser';
 
 const formatShortDate = (dateStr) => {
@@ -246,7 +248,7 @@ export default function Maps() {
     const rangeTitle = rangeLabels[rangeKey] || 'Custom Range';
     const downloadedOn = new Date().toLocaleString();
     const isRainGauge = sensor.type === 'rain_gauge';
-    const valueHeader = isRainGauge ? 'Precipitation (mm)' : 'Water Level (m)';
+    const valueHeader = isRainGauge ? 'Precipitation (mm)' : 'Water Level (mm)';
 
     // Metadata Header Block
     const metaLines = [
@@ -269,7 +271,7 @@ export default function Maps() {
       `"Time"`,
       `"Day of Week"`,
       `"${valueHeader}"`,
-      isRainGauge ? `"Cumulative Rain (mm)"` : `"Battery Voltage (V)"`,
+      `"Battery Voltage (V)"`,
       `"Status"`
     ].join(',');
 
@@ -286,8 +288,8 @@ export default function Maps() {
         dayName = d.toLocaleDateString('en-US', { weekday: 'long' });
       }
 
-      const val = isRainGauge ? (r.daily_rain_mm ?? 0) : (r.water_level ?? 0);
-      const secondaryVal = isRainGauge ? (r.total_rain_mm ?? 'N/A') : (r.battery_voltage ? `${r.battery_voltage}` : 'N/A');
+      const val = isRainGauge ? (r.rain_mm ?? 0) : (r.water_level ?? 0);
+      const secondaryVal = r.battery_voltage != null ? `${r.battery_voltage}` : 'N/A';
       
       let status = 'Valid Reading';
       if (isRainGauge) {
@@ -627,6 +629,10 @@ export default function Maps() {
     setRealSensors(sensorsToRender);
     setSensorDataLoading(false);
 
+    // Clear any previous markers/labels first (style reloads call loadSensors again)
+    removeSensors();
+    addSensorLabels(map, sensorsToRender);
+
     // Create markers for sensors with color indicators (Green: Live, Yellow: Stale, Red: Offline)
     sensorsToRender.forEach(sensor => {
       const el = document.createElement('div');
@@ -678,9 +684,50 @@ export default function Maps() {
     }
   };
 
+  // Name + sensor type next to each dot. A symbol layer (not DOM text) so MapLibre hides
+  // labels that would overlap; the close-together sensors get their labels as you zoom in.
+  const addSensorLabels = (map, sensors) => {
+    const data = {
+      type: 'FeatureCollection',
+      features: sensors.map(s => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+        properties: {
+          name: s.name,
+          // English only: map glyph rendering can't shape Indic/Arabic scripts without extra plugins
+          kind: s.type === 'rain_gauge' ? 'Automatic Rain Gauge' : 'Water Level Meter',
+        },
+      })),
+    };
+    map.addSource(SENSOR_LABEL_SOURCE, { type: 'geojson', data });
+    map.addLayer({
+      id: SENSOR_LABEL_LAYER,
+      type: 'symbol',
+      source: SENSOR_LABEL_SOURCE,
+      layout: {
+        'text-field': ['format',
+          ['get', 'name'], { 'font-scale': 1.0 },
+          '\n', {},
+          ['get', 'kind'], { 'font-scale': 0.8 },
+        ],
+        'text-size': 13,
+        'text-justify': 'auto',
+        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+        'text-radial-offset': 1.0, // clear of the 16px dot
+      },
+      paint: {
+        'text-color': '#1D3557',
+        'text-halo-color': '#ffffff',
+        'text-halo-width': 2,
+      },
+    });
+  };
+
   const removeSensors = () => {
     const map = mapRef.current;
     if (!map) return;
+    if (map.getLayer(SENSOR_LABEL_LAYER)) map.removeLayer(SENSOR_LABEL_LAYER);
+    if (map.getSource(SENSOR_LABEL_SOURCE)) map.removeSource(SENSOR_LABEL_SOURCE);
     if (popupRef.current) popupRef.current.remove();
     // Clean up sensor markers
     if (sensorMarkersRef.current) {
@@ -1047,8 +1094,8 @@ export default function Maps() {
                    <div style={{ fontSize: '0.9rem', color: 'var(--primary)', fontWeight: 'bold' }}>
                      {selectedSensor.type === 'rain_gauge' ? t('maps.precipitation_label', 'Precipitation: ') : t('maps.water_level_label', 'Water Level: ')}
                      {selectedSensor.type === 'rain_gauge' 
-                       ? `${sensorData[sensorData.length - 1].daily_rain_mm ?? 0} mm`
-                       : `${sensorData[sensorData.length - 1].water_level ?? 0} m`
+                       ? `${sensorData[sensorData.length - 1].rain_mm ?? 0} mm`
+                       : `${sensorData[sensorData.length - 1].water_level ?? 0} mm`
                      }
                      <span style={{ marginLeft: '8px', fontSize: '0.75rem', opacity: 0.6, fontWeight: 'normal' }}>
                        ({new Date(sensorData[sensorData.length - 1].date_time).toLocaleTimeString()})
@@ -1235,8 +1282,8 @@ export default function Maps() {
                         </div>
                         <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--primary)', margin: '4px 0' }}>
                           {selectedSensor.type === 'rain_gauge'
-                            ? `${sensorData[sensorData.length - 1].daily_rain_mm ?? 0} mm`
-                            : `${sensorData[sensorData.length - 1].water_level ?? 0} m`
+                            ? `${sensorData[sensorData.length - 1].rain_mm ?? 0} mm`
+                            : `${sensorData[sensorData.length - 1].water_level ?? 0} mm`
                           }
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
@@ -1277,7 +1324,7 @@ export default function Maps() {
                                     <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', opacity: 0.85 }}>{dateStr}</td>
                                     <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', opacity: 0.75 }}>{timeStr}</td>
                                     <td style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--primary)', textAlign: 'right' }}>
-                                      {selectedSensor.type === 'rain_gauge' ? `${row.daily_rain_mm ?? 0} mm` : `${row.water_level ?? 0} m`}
+                                      {selectedSensor.type === 'rain_gauge' ? `${row.rain_mm ?? 0} mm` : `${row.water_level ?? 0} mm`}
                                     </td>
                                   </tr>
                                 );

@@ -55,10 +55,30 @@ export async function getRawLogs(product, uid, from, to) {
   });
   if (!res.ok) throw new Error(`Orcatech ${product.toUpperCase()} request failed: HTTP ${res.status}`);
   const data = await res.json();
-  const rows = Array.isArray(data) ? data : [];
-  return rows
+  const rows = (Array.isArray(data) ? data : [])
     .map((r) => normalizeRow(product, r))
     .sort((a, b) => (a.date_time || '').localeCompare(b.date_time || ''));
+  return product === 'arg' ? withIntervalRain(rows) : rows;
+}
+
+/**
+ * ARG counters are cumulative: daily_rain_mm runs up through the day (resets at 08:30 IST)
+ * and total_rain_mm never resets. Add rain_mm = rain that fell since the previous reading.
+ * The first reading in the range has no predecessor, so it gets 0.
+ */
+function withIntervalRain(rows) {
+  let prev = null;
+  return rows.map((r) => {
+    let rain = 0;
+    if (prev) {
+      const dTotal = r.total_rain_mm != null && prev.total_rain_mm != null ? r.total_rain_mm - prev.total_rain_mm : null;
+      const dDaily = r.daily_rain_mm != null && prev.daily_rain_mm != null ? r.daily_rain_mm - prev.daily_rain_mm : null;
+      // Prefer the never-resetting total; fall back to the daily counter if total is missing or reset
+      rain = dTotal != null && dTotal >= 0 ? dTotal : dDaily != null && dDaily >= 0 ? dDaily : 0;
+    }
+    prev = r;
+    return { ...r, rain_mm: Math.round(rain * 100) / 100 };
+  });
 }
 
 // Sensor config type -> Orcatech product
@@ -66,7 +86,7 @@ export const productForType = (type) => (type === 'rain_gauge' ? 'arg' : 'lm');
 
 // Shape normalized readings for Recharts
 export const argToChart = (rows) =>
-  rows.map((r) => ({ time: r.date_time, dailyRain: r.daily_rain_mm, totalRain: r.total_rain_mm }));
+  rows.map((r) => ({ time: r.date_time, rain: r.rain_mm }));
 
 export const lmToChart = (rows) =>
   rows.map((r) => ({
