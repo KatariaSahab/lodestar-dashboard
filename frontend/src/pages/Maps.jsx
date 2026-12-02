@@ -598,7 +598,7 @@ export default function Maps() {
     // Parallel execution via Promise.all for instant loading (< 800ms)
     const results = await Promise.all(
       visibleSensors.map(async (sensor) => {
-        const result = await testSensor(sensor.uid);
+        const result = await testSensor(sensor.uid, sensor.type);
         let lat = sensor.lat;
         let lon = sensor.lon;
 
@@ -658,7 +658,7 @@ export default function Maps() {
 
     try {
       const { startTime, endTime } = getRangeTimestamps(rangeKey);
-      const data = await fetchSensorData(sensor.uid, startTime, endTime);
+      const data = await fetchSensorData(sensor.uid, startTime, endTime, sensor.type);
       setSensorData(data);
     } catch (err) {
       console.error('Failed to fetch sensor data', err);

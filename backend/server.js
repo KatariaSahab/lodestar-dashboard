@@ -157,6 +157,87 @@ app.get('/api/files/download', async (req, res) => {
     }
 });
 
+// =====================================================================
+// ORCATECH SENSOR API (ARG rain gauge + LM level meter)
+// Credentials stay on this server. Set these in backend/.env (or the host's env vars):
+//   ORCATECH_BASE_URL=https://cloud.orcatech.co.in
+//   ORCATECH_USERNAME=...
+//   ORCATECH_PASSWORD=...
+//   ORCATECH_ALLOWED_UIDS=6909927F,6839A6EB
+// Usage: GET /api/orcatech/arg?uid=6909927F&start=2026-12-01 09:00:00&end=2026-12-01 23:00:00
+//        GET /api/orcatech/lm?uid=6839A6EB&start=...&end=...   (times are IST)
+// Requires Node 18+ (built-in fetch).
+// =====================================================================
+const ORCATECH_BASE_URL = process.env.ORCATECH_BASE_URL || 'https://cloud.orcatech.co.in';
+const ORCATECH_ALLOWED_UIDS = (process.env.ORCATECH_ALLOWED_UIDS || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+const IST_TIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+let orcatechToken = null; // reused until Orcatech says it has expired
+let orcatechLoginPromise = null; // shared so parallel sensor requests log in only once
+
+function orcatechLogin() {
+    if (!orcatechLoginPromise) {
+        orcatechLoginPromise = doOrcatechLogin().finally(() => { orcatechLoginPromise = null; });
+    }
+    return orcatechLoginPromise;
+}
+
+async function doOrcatechLogin() {
+    const r = await fetch(`${ORCATECH_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            username: process.env.ORCATECH_USERNAME,
+            password: process.env.ORCATECH_PASSWORD,
+        }),
+    });
+    if (!r.ok) throw new Error(`Orcatech login failed: HTTP ${r.status}`);
+    orcatechToken = (await r.json()).accessToken;
+}
+
+async function orcatechRawLogs(product, uid, start, end, retry = true) {
+    if (!orcatechToken) await orcatechLogin();
+    const r = await fetch(`${ORCATECH_BASE_URL}/api/telemetry/raw-logs/${product}`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${orcatechToken}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ uid, start_time: start, end_time: end }),
+        signal: AbortSignal.timeout(60000),
+    });
+    if (r.status === 401 && retry) {        // token expired -> sign in again once
+        orcatechToken = null;
+        return orcatechRawLogs(product, uid, start, end, false);
+    }
+    return { status: r.status, body: await r.text() };
+}
+
+app.get('/api/orcatech/:product', async (req, res) => {
+    const { product } = req.params;
+    const { uid, start, end } = req.query;
+    console.log(`[${new Date().toISOString()}] Incoming request: GET /api/orcatech/${product} uid=${uid}`);
+
+    if (!['arg', 'lm'].includes(product)) {
+        return res.status(400).json({ error: 'Product must be arg or lm' });
+    }
+    if (!uid || !ORCATECH_ALLOWED_UIDS.includes(uid)) {
+        return res.status(403).json({ error: 'UID not allowed' });
+    }
+    if (!IST_TIME_RE.test(start || '') || !IST_TIME_RE.test(end || '')) {
+        return res.status(400).json({ error: "start and end must be 'yyyy-MM-dd HH:mm:ss' (IST)" });
+    }
+
+    try {
+        const { status, body } = await orcatechRawLogs(product, uid, start, end);
+        res.status(status).type('application/json').send(body);
+    } catch (err) {
+        console.error('Orcatech Error:', err.message); // never log password or token
+        res.status(502).json({ error: 'Orcatech API unreachable' });
+    }
+});
+
 app.listen(PORT, () => {
     console.log(`Bridge server running on port ${PORT}`);
 });
