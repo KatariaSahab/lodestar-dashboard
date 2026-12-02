@@ -1,9 +1,6 @@
 // Sensor telemetry via the LODESTAR backend's Orcatech proxy (see services/orcatech.js).
 import { getRawLogs, productForType } from './orcatech';
 
-// Earliest date queried for "Full History" (the Guwahati network went live in 2025).
-const NETWORK_START = Math.floor(new Date('2025-01-01T00:00:00+05:30').getTime() / 1000);
-
 // In-memory buffer cache map: Key -> { data, timestamp }
 const cache = new Map();
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes TTL
@@ -29,8 +26,8 @@ export const getRangeTimestamps = (rangeKey) => {
     case '30d':
       startTime = endTime - 30 * 86400;
       break;
-    case 'all':
-      startTime = NETWORK_START;
+    case '90d':
+      startTime = endTime - 90 * 86400; // longest range: ~20k readings per sensor
       break;
     case '24h':
     default:

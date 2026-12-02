@@ -17,6 +17,9 @@ import { testSensor, fetchSensorData, getRangeTimestamps, clearSensorCache } fro
 import NetherlandsVisualsModal from '../components/NetherlandsVisualsModal';
 import NetherlandsTimeSlider from '../components/NetherlandsTimeSlider';
 import BhoonidhiModal from '../components/BhoonidhiModal';
+import SensorChart from '../components/SensorChart';
+
+const MAX_TABLE_ROWS = 500; // rendering 20k+ readings as table rows freezes the page
 import { parseGeoTiff } from '../utils/tiffParser';
 
 const formatShortDate = (dateStr) => {
@@ -237,7 +240,7 @@ export default function Maps() {
       '24h': 'Last 24 Hours',
       '7d': 'Last 7 Days',
       '30d': 'Last 30 Days',
-      'all': 'Full History'
+      '90d': 'Last 90 Days'
     };
 
     const rangeTitle = rangeLabels[rangeKey] || 'Custom Range';
@@ -1191,7 +1194,7 @@ export default function Maps() {
                         <option value="24h">{t('maps.last_24h', '⏱️ Last 24 Hours')}</option>
                         <option value="7d">{t('maps.last_7d', '🗓️ Last 7 Days')}</option>
                         <option value="30d">{t('maps.last_30d', '📅 Last 30 Days')}</option>
-                        <option value="all">{t('maps.full_history', '📜 Full History')}</option>
+                        <option value="90d">{t('maps.last_90d', '📅 Last 90 Days')}</option>
                       </select>
                     </div>
 
@@ -1241,11 +1244,18 @@ export default function Maps() {
                         </div>
                       </div>
 
+                      <SensorChart data={sensorData} type={selectedSensor.type} rangeKey={sensorTimeRange} />
+
                       {/* Clean 3-Column Scrollable History Data Table */}
                       <div style={{ marginTop: '10px' }}>
                         <div style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-main)', marginBottom: '8px' }}>
                           📊 {t('maps.past_readings', 'Past Readings')} ({sensorData.length} {t('maps.entries', 'entries')})
                         </div>
+                        {sensorData.length > MAX_TABLE_ROWS && (
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                            {t('maps.showing_latest_rows', 'Showing the latest {{count}} readings. Download CSV for all.', { count: MAX_TABLE_ROWS })}
+                          </div>
+                        )}
                         <div style={{ maxHeight: '250px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
                             <thead style={{ position: 'sticky', top: 0, backgroundColor: 'var(--bg-light)', borderBottom: '1px solid var(--border-color)' }}>
@@ -1258,7 +1268,7 @@ export default function Maps() {
                               </tr>
                             </thead>
                             <tbody>
-                              {[...sensorData].reverse().map((row, i) => {
+                              {sensorData.slice(-MAX_TABLE_ROWS).reverse().map((row, i) => {
                                 const dateObj = row.date_time ? new Date(row.date_time) : null;
                                 const dateStr = dateObj ? dateObj.toLocaleDateString() : 'N/A';
                                 const timeStr = dateObj ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A';

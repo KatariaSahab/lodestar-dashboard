@@ -432,7 +432,7 @@
     "last_24h": "⏱️ Laatste 24 uur",
     "last_7d": "🗓️ Laatste 7 dagen",
     "last_30d": "📅 Laatste 30 dagen",
-    "full_history": "📜 Volledige historie",
+    "last_90d": "📅 Laatste 90 dagen",
     "download_csv": "📥 CSV Downloaden",
     "fetching_readings": "Sensordata ophalen...",
     "latest_reading": "Laatste meting",
@@ -444,7 +444,7 @@
     "precipitation": "Neerslag",
     "water_level": "Waterstand",
     "no_telemetry_range": "Geen telemetriegegevens beschikbaar voor dit bereik.",
-    "try_selecting_range": "Probeer Laatste 30 Dagen of Volledige Historie te selecteren in het keuzemenu."
+    "try_selecting_range": "Probeer Laatste 30 Dagen of Laatste 90 Dagen te selecteren in het keuzemenu."
   },
   "emergency": {
     "title": "Noodcontacten bij Rampen",

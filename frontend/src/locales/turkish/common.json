@@ -431,7 +431,7 @@
     "last_24h": "⏱️ Son 24 Saat",
     "last_7d": "🗓️ Son 7 Gün",
     "last_30d": "📅 Son 30 Gün",
-    "full_history": "📜 Tüm Geçmiş",
+    "last_90d": "📅 Son 90 Gün",
     "download_csv": "📥 CSV İndir",
     "fetching_readings": "Sensör verileri alınıyor...",
     "latest_reading": "Son Ölçüm",
@@ -443,7 +443,7 @@
     "precipitation": "Yağış",
     "water_level": "Su Seviyesi",
     "no_telemetry_range": "Bu zaman aralığı için veri bulunamadı.",
-    "try_selecting_range": "Açılır menüden Son 30 Gün veya Tüm Geçmiş seçeneğini deneyin."
+    "try_selecting_range": "Açılır menüden Son 30 Gün veya Son 90 Gün seçeneğini deneyin."
   },
   "emergency": {
     "title": "Afet Acil Durum İletişim",
