@@ -23,6 +23,7 @@ const MAX_TABLE_ROWS = 500; // rendering 20k+ readings as table rows freezes the
 const SENSOR_LABEL_SOURCE = 'sensor-labels';
 const SENSOR_LABEL_LAYER = 'sensor-labels-layer';
 import { parseGeoTiff } from '../utils/tiffParser';
+import { datasetUrl } from '../utils/dataUrl';
 
 const formatShortDate = (dateStr) => {
   if (!dateStr) return '';
@@ -344,7 +345,7 @@ export default function Maps() {
       '2023-06-30_cog.tiff', '2023-07-05_cog.tiff', '2023-07-22_cog.tiff',
     ];
     FILES.forEach(f => {
-      parseGeoTiff(`${import.meta.env.BASE_URL}sentinel_cog/${f}`).catch(() => {});
+      parseGeoTiff(datasetUrl(`sentinel_cog/${f}`)).catch(() => {});
     });
   }, []);
 
@@ -355,7 +356,7 @@ export default function Maps() {
     const doLoad = async () => {
       setRasterLoading(true);
       try {
-        const url = `${import.meta.env.BASE_URL}sentinel_cog/${filename}`;
+        const url = datasetUrl(`sentinel_cog/${filename}`);
         const { url: dataUrl, coordinates, bbox } = await parseGeoTiff(url);
 
         // --- Double-buffer crossfade ---

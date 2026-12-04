@@ -1,0 +1,27 @@
+# LODESTAR backend on the QNAP NAS (Container Station), running 24/7.
+#   backend : server.js (Orcatech sensor proxy + SFTP file bridge to the NAS itself)
+#   ngrok   : public HTTPS URL for the GitHub Pages dashboard
+#
+# Setup: copy this backend/ folder to a NAS share, create .env from .env.example, then
+#   docker compose up -d --build
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.nas   # no VPN tooling; Dockerfile is the IITG-VPN variant
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 3000
+      DATA_DIR: /data
+    volumes:
+      # NAS datasets folder -> /data (read-only). Default: a "datasets" folder next to backend/
+      - ${DATASETS_PATH:-../datasets}:/data:ro
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command: ["http", "backend:3000", "--url", "https://${NGROK_DOMAIN}", "--log", "stdout"]

@@ -38,6 +38,7 @@ jobs:
           VITE_OPENWEATHERMAP_KEY: ${{ secrets.VITE_OPENWEATHERMAP_KEY }}
           VITE_MAPTILER_KEY: ${{ secrets.VITE_MAPTILER_KEY }}
           VITE_LODESTAR_BACKEND_URL: ${{ secrets.VITE_LODESTAR_BACKEND_URL }}
+          VITE_DATA_BASE_URL: ${{ vars.VITE_DATA_BASE_URL }}
           VITE_WAKE_LAMBDA_URL: ${{ secrets.VITE_WAKE_LAMBDA_URL }}
           VITE_SENSOR_API_URL: ${{ secrets.VITE_SENSOR_API_URL }}
           VITE_BHOONIDHI_USER_ID: ${{ secrets.VITE_BHOONIDHI_USER_ID }}

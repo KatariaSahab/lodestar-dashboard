@@ -1,9 +1,10 @@
 #!/bin/bash
 
-# Ensure required environment variables are set
+# The IITG VPN is only needed when the SFTP server is on the IITG network.
+# On the NAS (or any host that can reach SFTP_HOST directly), leave VPN_USER unset.
 if [ -z "$VPN_USER" ] || [ -z "$VPN_PASSWORD" ]; then
-  echo "ERROR: VPN_USER and VPN_PASSWORD must be set in environment variables."
-  exit 1
+  echo "VPN_USER/VPN_PASSWORD not set: skipping VPN, starting Node.js backend directly..."
+  exec node server.js
 fi
 
 echo "Starting OpenFortiVPN for IITG (agnigarh.iitg.ac.in:10443)..."

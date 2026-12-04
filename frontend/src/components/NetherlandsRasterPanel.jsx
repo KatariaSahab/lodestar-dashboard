@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl';
 import { FaTimes } from 'react-icons/fa';
 import NetherlandsTimeSlider from './NetherlandsTimeSlider';
 import { parseGeoTiff } from '../utils/tiffParser';
+import { datasetUrl } from '../utils/dataUrl';
 
 export default function NetherlandsRasterPanel({ isOpen, onClose }) {
   const mapContainer = useRef(null);
@@ -39,7 +40,7 @@ export default function NetherlandsRasterPanel({ isOpen, onClose }) {
 
     const doLoad = async () => {
       try {
-        const url = `${import.meta.env.BASE_URL}sentinel_cog/${filename}`;
+        const url = datasetUrl(`sentinel_cog/${filename}`);
         const { url: dataUrl, coordinates, bbox } = await parseGeoTiff(url);
 
         const sourceId = 'sentinel-raster-source';

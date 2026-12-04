@@ -6,8 +6,23 @@ const Client = require('ssh2-sftp-client');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors());
+// Expose range headers so geotiff.js (GeoTIFF.fromUrl) can read COGs in pieces cross-origin
+app.use(cors({ exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'] }));
 app.use(express.json());
+
+// =====================================================================
+// DATASETS (read-only): map rasters, forecast images, etc. from the NAS.
+// DATA_DIR is a NAS shared folder mounted into the container (see docker-compose.yml).
+// GET /api/data/sentinel_cog/2023-06-11_cog.tiff  (supports HTTP Range requests)
+// =====================================================================
+const DATA_DIR = process.env.DATA_DIR || '/data';
+app.use('/api/data', express.static(DATA_DIR, {
+    dotfiles: 'deny',      // never serve hidden files (.env, .ssh, ...)
+    index: false,          // no directory listings
+    fallthrough: false,    // missing file -> 404 here, not the other routes
+    maxAge: '1d',
+    acceptRanges: true,
+}));
 
 // Basic health check for Render/Hosting
 app.get('/', (req, res) => {

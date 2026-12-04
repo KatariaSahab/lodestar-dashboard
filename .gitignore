@@ -8,6 +8,10 @@ backend/*
 !backend/server.js
 !backend/package.json
 !backend/package-lock.json
+!backend/docker-compose.yml
+!backend/Dockerfile.nas
+!backend/.dockerignore
+!backend/.env.example
 test_*.js
 bhuvan_raw*
 bhuvan_parsed*
