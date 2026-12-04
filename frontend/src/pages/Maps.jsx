@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import '../App.css';
 import { fetchWeatherData } from '../services/weatherService';
 import sensorConfig from '../data/sensors.config.json';
-import { testSensor, fetchSensorData, getRangeTimestamps, clearSensorCache } from '../services/sensorApi';
+import { testSensor, fetchSensorData, fetchSensorReadingsForExport, getRangeTimestamps, clearSensorCache } from '../services/sensorApi';
 import NetherlandsVisualsModal from '../components/NetherlandsVisualsModal';
 import NetherlandsTimeSlider from '../components/NetherlandsTimeSlider';
 import BhoonidhiModal from '../components/BhoonidhiModal';
@@ -236,6 +236,33 @@ export default function Maps() {
   };
 
   // Enhanced CSV Export Helper with Separated Date/Time, UTF-8 BOM, & Excel Compatibility
+  // Long ranges come back as hourly rows (aggregated: 'hour'); "latest" must still be a
+  // real reading, so use the sensor's live latest reading in that case.
+  const latestOf = (rows, sensor) => {
+    if (!rows || rows.length === 0) return null;
+    const last = rows[rows.length - 1];
+    return last.aggregated ? (sensor?.latestReading || null) : last;
+  };
+  const fmtReading = (row, sensor) =>
+    row ? `${(sensor?.type === 'rain_gauge' ? row.rain_mm : row.water_level) ?? 0} mm` : '—';
+
+  // CSV always holds every individual reading, even when the screen shows hourly values
+  const [csvExporting, setCsvExporting] = useState(false);
+  const handleDownloadCSV = async () => {
+    if (!selectedSensor) return;
+    setCsvExporting(true);
+    try {
+      const { startTime, endTime } = getRangeTimestamps(sensorTimeRange);
+      const rows = await fetchSensorReadingsForExport(selectedSensor.uid, startTime, endTime, selectedSensor.type, sensorTimeRange);
+      exportSensorCSV(selectedSensor, rows, sensorTimeRange);
+    } catch (err) {
+      console.error('CSV export failed', err);
+      alert(t('maps.csv_failed', 'Could not download the readings. Please try again.'));
+    } finally {
+      setCsvExporting(false);
+    }
+  };
+
   const exportSensorCSV = (sensor, data, rangeKey = '24h') => {
     if (!sensor || !data || data.length === 0) return;
 
@@ -243,7 +270,8 @@ export default function Maps() {
       '24h': 'Last 24 Hours',
       '7d': 'Last 7 Days',
       '30d': 'Last 30 Days',
-      '90d': 'Last 90 Days'
+      '90d': 'Last 90 Days',
+      'all': 'All History'
     };
 
     const rangeTitle = rangeLabels[rangeKey] || 'Custom Range';
@@ -668,7 +696,7 @@ export default function Maps() {
 
     try {
       const { startTime, endTime } = getRangeTimestamps(rangeKey);
-      const data = await fetchSensorData(sensor.uid, startTime, endTime, sensor.type);
+      const data = await fetchSensorData(sensor.uid, startTime, endTime, sensor.type, rangeKey);
       setSensorData(data);
     } catch (err) {
       console.error('Failed to fetch sensor data', err);
@@ -1094,13 +1122,12 @@ export default function Maps() {
                  {sensorData && sensorData.length > 0 ? (
                    <div style={{ fontSize: '0.9rem', color: 'var(--primary)', fontWeight: 'bold' }}>
                      {selectedSensor.type === 'rain_gauge' ? t('maps.precipitation_label', 'Precipitation: ') : t('maps.water_level_label', 'Water Level: ')}
-                     {selectedSensor.type === 'rain_gauge' 
-                       ? `${sensorData[sensorData.length - 1].rain_mm ?? 0} mm`
-                       : `${sensorData[sensorData.length - 1].water_level ?? 0} mm`
-                     }
-                     <span style={{ marginLeft: '8px', fontSize: '0.75rem', opacity: 0.6, fontWeight: 'normal' }}>
-                       ({new Date(sensorData[sensorData.length - 1].date_time).toLocaleTimeString()})
-                     </span>
+                     {fmtReading(latestOf(sensorData, selectedSensor), selectedSensor)}
+                     {latestOf(sensorData, selectedSensor)?.date_time && (
+                       <span style={{ marginLeft: '8px', fontSize: '0.75rem', opacity: 0.6, fontWeight: 'normal' }}>
+                         ({new Date(latestOf(sensorData, selectedSensor).date_time).toLocaleTimeString()})
+                       </span>
+                     )}
                    </div>
                  ) : <div style={{ fontSize: '0.85rem', opacity: 0.6 }}>{t('maps.waiting_data', 'Waiting for data...')}</div>}
                </div>
@@ -1243,12 +1270,14 @@ export default function Maps() {
                         <option value="7d">{t('maps.last_7d', '🗓️ Last 7 Days')}</option>
                         <option value="30d">{t('maps.last_30d', '📅 Last 30 Days')}</option>
                         <option value="90d">{t('maps.last_90d', '📅 Last 90 Days')}</option>
+                        <option value="all">{t('maps.all_history', '📜 All History')}</option>
                       </select>
                     </div>
 
                     {sensorData && sensorData.length > 0 && (
                       <button
-                        onClick={() => exportSensorCSV(selectedSensor, sensorData, sensorTimeRange)}
+                        onClick={handleDownloadCSV}
+                        disabled={csvExporting}
                         style={{
                           padding: '4px 10px',
                           borderRadius: '8px',
@@ -1257,13 +1286,14 @@ export default function Maps() {
                           color: 'var(--primary)',
                           fontSize: '11px',
                           fontWeight: 700,
-                          cursor: 'pointer',
+                          cursor: csvExporting ? 'wait' : 'pointer',
+                          opacity: csvExporting ? 0.6 : 1,
                           display: 'flex',
                           alignItems: 'center',
                           gap: '4px'
                         }}
                       >
-                        {t('maps.download_csv', '📥 Download CSV')}
+                        {csvExporting ? t('maps.preparing_csv', '⏳ Preparing CSV...') : t('maps.download_csv', '📥 Download CSV')}
                       </button>
                     )}
                   </div>
@@ -1282,14 +1312,13 @@ export default function Maps() {
                           {t('maps.latest_reading', 'Latest Reading')}
                         </div>
                         <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--primary)', margin: '4px 0' }}>
-                          {selectedSensor.type === 'rain_gauge'
-                            ? `${sensorData[sensorData.length - 1].rain_mm ?? 0} mm`
-                            : `${sensorData[sensorData.length - 1].water_level ?? 0} mm`
-                          }
+                          {fmtReading(latestOf(sensorData, selectedSensor), selectedSensor)}
                         </div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {t('maps.measured_at', 'Measured at:')} {new Date(sensorData[sensorData.length - 1].date_time || Date.now()).toLocaleString()}
-                        </div>
+                        {latestOf(sensorData, selectedSensor)?.date_time && (
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                            {t('maps.measured_at', 'Measured at:')} {new Date(latestOf(sensorData, selectedSensor).date_time).toLocaleString()}
+                          </div>
+                        )}
                       </div>
 
                       <SensorChart data={sensorData} type={selectedSensor.type} rangeKey={sensorTimeRange} />
@@ -1297,8 +1326,17 @@ export default function Maps() {
                       {/* Clean 3-Column Scrollable History Data Table */}
                       <div style={{ marginTop: '10px' }}>
                         <div style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-main)', marginBottom: '8px' }}>
-                          📊 {t('maps.past_readings', 'Past Readings')} ({sensorData.length} {t('maps.entries', 'entries')})
+                          📊 {sensorData[0]?.aggregated === 'hour'
+                            ? t('maps.hourly_values', 'Hourly Values')
+                            : t('maps.past_readings', 'Past Readings')} ({sensorData.length} {t('maps.entries', 'entries')})
                         </div>
+                        {sensorData[0]?.aggregated === 'hour' && (
+                          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                            {selectedSensor.type === 'rain_gauge'
+                              ? t('maps.hourly_rain_note', 'Rain that fell in each hour. Download CSV for every individual reading.')
+                              : t('maps.hourly_level_note', 'Average water level in each hour. Download CSV for every individual reading.')}
+                          </div>
+                        )}
                         {sensorData.length > MAX_TABLE_ROWS && (
                           <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
                             {t('maps.showing_latest_rows', 'Showing the latest {{count}} readings. Download CSV for all.', { count: MAX_TABLE_ROWS })}
@@ -1309,7 +1347,9 @@ export default function Maps() {
                             <thead style={{ position: 'sticky', top: 0, backgroundColor: 'var(--bg-light)', borderBottom: '1px solid var(--border-color)' }}>
                               <tr>
                                 <th style={{ padding: '6px 8px', color: 'var(--text-muted)', fontWeight: '700' }}>{t('maps.date', 'Date')}</th>
-                                <th style={{ padding: '6px 8px', color: 'var(--text-muted)', fontWeight: '700' }}>{t('maps.time', 'Time')}</th>
+                                <th style={{ padding: '6px 8px', color: 'var(--text-muted)', fontWeight: '700' }}>
+                                  {sensorData[0]?.aggregated === 'hour' ? t('maps.hour', 'Hour') : t('maps.time', 'Time')}
+                                </th>
                                 <th style={{ padding: '6px 8px', color: 'var(--text-muted)', fontWeight: '700', textAlign: 'right' }}>
                                   {selectedSensor.type === 'rain_gauge' ? t('maps.precipitation', 'Precipitation') : t('maps.water_level', 'Water Level')}
                                 </th>

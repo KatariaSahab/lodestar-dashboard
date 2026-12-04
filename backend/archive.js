@@ -151,6 +151,60 @@ function createArchive({ databaseUrl, sensors, fetchRaw, intervalMin = 15, backf
         return rows.map((r) => r.data);
     }
 
+    /**
+     * Hourly values, oldest first, as { time_date_stamp: 'yyyy-MM-dd HH:00:00' (IST), readings, ... }.
+     * arg: rain_mm = rain that fell in the hour: per reading, the larger of
+     *        - the running-total jump, if 0..200 mm (catches rain while the gauge was offline;
+     *          larger jumps are counter faults), and
+     *        - how far the daily counter rose above that meteorological day's maximum so far
+     *          (day = 08:30..08:30 IST; ignores brief dips without double counting).
+     *      Same rule as withIntervalRain in frontend/src/services/orcatech.js: keep in step.
+     *      Looks back 1 day so the first reading in range has a predecessor.
+     * lm:  calculated_level / battery_voltage = hourly averages.
+     */
+    async function getHourly(product, uid, startIST, endIST) {
+        const start = fromIST(startIST);
+        const end = fromIST(endIST);
+        const hourIST = `to_char(date_trunc('hour', ts AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD HH24:00:00')`;
+        const num = (field) => `NULLIF(data->>'${field}', '')::float8`;
+        if (product === 'arg') {
+            const { rows } = await pool.query(`
+                WITH r AS (
+                    SELECT ts, ${num('total_rain_mm')} AS total, ${num('daily_rain_mm')} AS daily,
+                           date_trunc('day', (ts AT TIME ZONE 'Asia/Kolkata') - interval '8 hours 30 minutes') AS metday
+                    FROM sensor_readings
+                    WHERE product = 'arg' AND uid = $1 AND ts >= $2::timestamptz - interval '1 day' AND ts <= $3
+                ), d AS (
+                    SELECT ts,
+                        CASE WHEN lag(ts) OVER w IS NULL THEN 0
+                             ELSE greatest(
+                                 CASE WHEN daily IS NULL THEN 0
+                                      ELSE greatest(daily - coalesce(max(daily) OVER day_so_far, 0), 0) END,
+                                 CASE WHEN total - lag(total) OVER w BETWEEN 0 AND 200
+                                      THEN total - lag(total) OVER w ELSE 0 END)
+                        END AS rain
+                    FROM r
+                    WINDOW w AS (ORDER BY ts),
+                           day_so_far AS (PARTITION BY metday ORDER BY ts ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+                )
+                SELECT ${hourIST} AS time_date_stamp,
+                       round(sum(rain)::numeric, 2)::float8 AS rain_mm,
+                       count(*)::int AS readings
+                FROM d WHERE ts >= $2
+                GROUP BY 1 ORDER BY 1`, [uid, start, end]);
+            return rows;
+        }
+        const { rows } = await pool.query(`
+            SELECT ${hourIST} AS time_date_stamp,
+                   round(avg(${num('calculated_level')})::numeric, 2)::float8 AS calculated_level,
+                   round(avg(${num('battery_voltage')})::numeric, 2)::float8 AS battery_voltage,
+                   count(*)::int AS readings
+            FROM sensor_readings
+            WHERE product = 'lm' AND uid = $1 AND ts >= $2 AND ts <= $3
+            GROUP BY 1 ORDER BY 1`, [uid, start, end]);
+        return rows;
+    }
+
     async function getStatus() {
         const { rows } = await pool.query(`
             SELECT r.product, r.uid, count(*)::int AS readings, min(r.ts) AS first_reading, max(r.ts) AS last_reading,
@@ -162,7 +216,7 @@ function createArchive({ databaseUrl, sensors, fetchRaw, intervalMin = 15, backf
         return { ...status, stored: rows };
     }
 
-    return { start, getReadings, getStatus };
+    return { start, getReadings, getHourly, getStatus };
 }
 
 module.exports = { createArchive, parseSensorList };

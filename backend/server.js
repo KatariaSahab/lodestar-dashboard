@@ -267,7 +267,8 @@ app.get('/api/orcatech/:product', async (req, res) => {
 // SENSOR ARCHIVE (PostgreSQL on the NAS). Enabled when DATABASE_URL is set.
 //   ARCHIVE_SENSORS=arg:6909927F,lm:6839A6EB,...   which devices to archive
 // GET /api/archive/status                      what is stored, last sync per sensor
-// GET /api/archive/arg?uid=...&start=...&end=...  archived readings (same shape as /api/orcatech)
+// GET /api/archive/arg?uid=...&start=...&end=...[&bucket=hour]  archived readings (raw: same shape
+//     as /api/orcatech; hour: hourly rain sums / level averages, see archive.getHourly)
 // =====================================================================
 const { createArchive, parseSensorList } = require('./archive');
 let archive = null;
@@ -300,9 +301,14 @@ app.get('/api/archive/:product', async (req, res) => {
     if (!archive) return res.status(503).json({ error: 'Archive not enabled' });
     if (rejectBadSensorQuery(req, res)) return;
     const { product } = req.params;
-    const { uid, start, end } = req.query;
+    const { uid, start, end, bucket = 'raw' } = req.query;
+    if (!['raw', 'hour'].includes(bucket)) {
+        return res.status(400).json({ error: 'bucket must be raw or hour' });
+    }
     try {
-        res.json(await archive.getReadings(product, uid, start, end));
+        res.json(bucket === 'hour'
+            ? await archive.getHourly(product, uid, start, end)
+            : await archive.getReadings(product, uid, start, end));
     } catch (err) {
         console.error('Archive query error:', err.message);
         res.status(500).json({ error: 'Archive database unavailable' });
