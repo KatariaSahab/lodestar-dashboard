@@ -7,6 +7,7 @@ backend/*
 !backend/start.sh
 !backend/server.js
 !backend/archive.js
+!backend/backup.sh
 !backend/package.json
 !backend/package-lock.json
 !backend/docker-compose.yml

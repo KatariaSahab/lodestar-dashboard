@@ -41,6 +41,25 @@ services:
       retries: 10
     # Not published on the LAN: only the backend container can reach it.
 
+  backup:
+    # Nightly pg_dump of the sensor archive into a NAS shared folder (see backup.sh)
+    image: postgres:16-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: lodestar
+      PGDATABASE: lodestar
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_UTC_HOUR: 21      # 21:00 UTC = 02:30 IST
+      KEEP_DAYS: 30
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${BACKUPS_PATH:-../backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
   ngrok:
     image: ngrok/ngrok:latest
     restart: unless-stopped
