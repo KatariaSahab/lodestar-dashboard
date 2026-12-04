@@ -1,5 +1,6 @@
 # LODESTAR backend on the QNAP NAS (Container Station), running 24/7.
-#   backend : server.js (Orcatech sensor proxy + SFTP file bridge to the NAS itself)
+#   backend : server.js (Orcatech sensor proxy + archive, SFTP file bridge, datasets)
+#   db      : PostgreSQL holding the sensor archive
 #   ngrok   : public HTTPS URL for the GitHub Pages dashboard
 #
 # Setup: copy this backend/ folder to a NAS share, create .env from .env.example, then
@@ -14,9 +15,31 @@ services:
     environment:
       PORT: 3000
       DATA_DIR: /data
+      DATABASE_URL: postgres://lodestar:${POSTGRES_PASSWORD}@db:5432/lodestar
     volumes:
       # NAS datasets folder -> /data (read-only). Default: a "datasets" folder next to backend/
       - ${DATASETS_PATH:-../datasets}:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lodestar
+      POSTGRES_USER: lodestar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # Docker-managed volume on the NAS disks (a shared-folder bind mount can
+      # break PostgreSQL's file ownership checks). Back up with pg_dump.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lodestar -d lodestar"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Not published on the LAN: only the backend container can reach it.
 
   ngrok:
     image: ngrok/ngrok:latest
@@ -25,3 +48,6 @@ services:
     environment:
       NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
     command: ["http", "backend:3000", "--url", "https://${NGROK_DOMAIN}", "--log", "stdout"]
+
+volumes:
+  pgdata:

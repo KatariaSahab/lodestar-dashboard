@@ -229,20 +229,30 @@ async function orcatechRawLogs(product, uid, start, end, retry = true) {
     return { status: r.status, body: await r.text() };
 }
 
+// Shared checks for /api/orcatech/* and /api/archive/*. Returns true if a response was sent.
+function rejectBadSensorQuery(req, res) {
+    const { product } = req.params;
+    const { uid, start, end } = req.query;
+    if (!['arg', 'lm'].includes(product)) {
+        res.status(400).json({ error: 'Product must be arg or lm' });
+        return true;
+    }
+    if (!uid || !ORCATECH_ALLOWED_UIDS.includes(uid)) {
+        res.status(403).json({ error: 'UID not allowed' });
+        return true;
+    }
+    if (!IST_TIME_RE.test(start || '') || !IST_TIME_RE.test(end || '')) {
+        res.status(400).json({ error: "start and end must be 'yyyy-MM-dd HH:mm:ss' (IST)" });
+        return true;
+    }
+    return false;
+}
+
 app.get('/api/orcatech/:product', async (req, res) => {
     const { product } = req.params;
     const { uid, start, end } = req.query;
     console.log(`[${new Date().toISOString()}] Incoming request: GET /api/orcatech/${product} uid=${uid}`);
-
-    if (!['arg', 'lm'].includes(product)) {
-        return res.status(400).json({ error: 'Product must be arg or lm' });
-    }
-    if (!uid || !ORCATECH_ALLOWED_UIDS.includes(uid)) {
-        return res.status(403).json({ error: 'UID not allowed' });
-    }
-    if (!IST_TIME_RE.test(start || '') || !IST_TIME_RE.test(end || '')) {
-        return res.status(400).json({ error: "start and end must be 'yyyy-MM-dd HH:mm:ss' (IST)" });
-    }
+    if (rejectBadSensorQuery(req, res)) return;
 
     try {
         const { status, body } = await orcatechRawLogs(product, uid, start, end);
@@ -250,6 +260,52 @@ app.get('/api/orcatech/:product', async (req, res) => {
     } catch (err) {
         console.error('Orcatech Error:', err.message); // never log password or token
         res.status(502).json({ error: 'Orcatech API unreachable' });
+    }
+});
+
+// =====================================================================
+// SENSOR ARCHIVE (PostgreSQL on the NAS). Enabled when DATABASE_URL is set.
+//   ARCHIVE_SENSORS=arg:6909927F,lm:6839A6EB,...   which devices to archive
+// GET /api/archive/status                      what is stored, last sync per sensor
+// GET /api/archive/arg?uid=...&start=...&end=...  archived readings (same shape as /api/orcatech)
+// =====================================================================
+const { createArchive, parseSensorList } = require('./archive');
+let archive = null;
+
+if (process.env.DATABASE_URL) {
+    archive = createArchive({
+        databaseUrl: process.env.DATABASE_URL,
+        sensors: parseSensorList(process.env.ARCHIVE_SENSORS),
+        fetchRaw: orcatechRawLogs,
+        intervalMin: Number(process.env.ARCHIVE_INTERVAL_MIN) || 15,
+        backfillDays: Number(process.env.ARCHIVE_BACKFILL_DAYS) || 90,
+        overlapHours: Number(process.env.ARCHIVE_OVERLAP_HOURS) || 6,
+    });
+    archive.start().catch((err) => console.error('[archive] could not start:', err.message));
+} else {
+    console.log('[archive] disabled (DATABASE_URL not set)');
+}
+
+app.get('/api/archive/status', async (req, res) => {
+    if (!archive) return res.status(503).json({ error: 'Archive not enabled' });
+    try {
+        res.json(await archive.getStatus());
+    } catch (err) {
+        console.error('Archive status error:', err.message);
+        res.status(500).json({ error: 'Archive database unavailable' });
+    }
+});
+
+app.get('/api/archive/:product', async (req, res) => {
+    if (!archive) return res.status(503).json({ error: 'Archive not enabled' });
+    if (rejectBadSensorQuery(req, res)) return;
+    const { product } = req.params;
+    const { uid, start, end } = req.query;
+    try {
+        res.json(await archive.getReadings(product, uid, start, end));
+    } catch (err) {
+        console.error('Archive query error:', err.message);
+        res.status(500).json({ error: 'Archive database unavailable' });
     }
 });
 
